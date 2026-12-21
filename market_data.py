@@ -1,70 +1,52 @@
-# market_data.py - Yahoo Finance only, works on Render
 import yfinance as yf
 import pandas as pd
 
-SYMBOL_MAP = {
+YAHOO_MAP = {
     "EURUSD": "EURUSD=X",
     "GBPUSD": "GBPUSD=X",
     "USDJPY": "USDJPY=X",
-    "USDCHF": "USDCHF=X",
-    "AUDUSD": "AUDUSD=X",
     "USDCAD": "USDCAD=X",
-    "NZDUSD": "NZDUSD=X",
-    "XAUUSD": "GC=F",
-    "XAGUSD": "SI=F",
-    "BTCUSD": "BTC-USD",
-    "ETHUSD": "ETH-USD",
-    "US30": "^DJI",
-    "NAS100": "^IXIC",
-    "SPX500": "^GSPC",
+    "AUDUSD": "AUDUSD=X",
+    "USDCHF": "USDCHF=X",
 }
 
 TIMEFRAME_MAP = {
-    "M1": "1m",
-    "M5": "5m",
     "M15": "15m",
-    "M30": "30m",
     "H1": "60m",
-    "H4": "1h",
-    "D1": "1d",
-    "W1": "1wk",
+    "H4": "60m",
 }
 
-def _to_yahoo_symbol(symbol):
-    s = symbol.upper().replace("/", "").replace("_", "")
-    return SYMBOL_MAP.get(s, s)
-
-def get_market_data(symbol="EURUSD", timeframe="M15", limit=500):
-    yahoo_symbol = _to_yahoo_symbol(symbol)
-    interval = TIMEFRAME_MAP.get(timeframe.upper(), "15m")
-    period_map = {"1m": "1d", "5m": "5d", "15m": "5d", "30m": "5d", "60m": "5d", "1h": "60d", "1d": "1y", "1wk": "5y"}
-    period = period_map.get(interval, "60d")
-    try:
-        df = yf.download(yahoo_symbol, period=period, interval=interval, progress=False, auto_adjust=False)
-        if df is None or df.empty:
+def get_candles(symbol, timeframe="M15", count=300):
+    ticker = YAHOO_MAP.get(symbol, symbol)
+    interval = TIMEFRAME_MAP.get(timeframe, "15m")
+    # H4: fetch H1 and resample to H4
+    if timeframe == "H4":
+        df = yf.download(ticker, period="5d", interval="60m", progress=False, auto_adjust=True)
+        if df is None or len(df) == 0:
             return None
         if isinstance(df.columns, pd.MultiIndex):
-            df.columns = [c[0] for c in df.columns]
-        df = df.reset_index()
+            df.columns = df.columns.get_level_values(0)
         df.columns = [c.lower() for c in df.columns]
-        if "datetime" in df.columns:
-            df = df.rename(columns={"datetime": "time"})
-        elif "date" in df.columns:
-            df = df.rename(columns={"date": "time"})
-        df = df[["time", "open", "high", "low", "close", "volume"]]
-        df = df.dropna()
-        return df.tail(limit)
-    except Exception as e:
-        print(f"Error fetching {symbol}: {e}")
+        df = df.rename(columns={"close": "close", "open": "open", "high": "high", "low": "low", "volume": "tick_volume"})
+        # resample to 4H
+        df.index = pd.to_datetime(df.index)
+        ohlc = {"open": "first", "high": "max", "low": "min", "close": "last", "tick_volume": "sum"}
+        df = df.resample("4h").agg(ohlc).dropna()
+        return df.tail(count)
+    df = yf.download(ticker, period="5d" if interval == "15m" else "60d", interval=interval, progress=False, auto_adjust=True)
+    if df is None or len(df) == 0:
         return None
+    if isinstance(df.columns, pd.MultiIndex):
+        df.columns = df.columns.get_level_values(0)
+    df.columns = [c.lower() for c in df.columns]
+    df = df.rename(columns={"volume": "tick_volume"})
+    for col in ["open", "high", "low", "close", "tick_volume"]:
+        if col not in df.columns:
+            df[col] = 0
+    return df.tail(count)
 
-get_data = get_market_data
-fetch_data = get_market_data
-get_ohlc = get_market_data
+def connect_mt5():
+    return True
 
-def get_live_price(symbol="EURUSD"):
-    df = get_market_data(symbol, timeframe="M1", limit=5)
-    if df is not None and not df.empty:
-        return float(df.iloc[-1]["close"])
-    return None
-get_candles = get_market_data
+def close_mt5():
+    return True

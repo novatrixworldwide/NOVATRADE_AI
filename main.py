@@ -1,65 +1,57 @@
-import MetaTrader5 as mt5
 import time
-import pandas as pd
 
-if not mt5.initialize():
-    print("MT5 failed!")
-    quit()
+from market_data_mt5 import connect_mt5, get_symbol_data, close_mt5
+from strategy import generate_signal
 
-print("=== NOVATRADE AI - PRO SIGNALS ===")
-print("With TP / SL / Confidence\n")
+SYMBOLS = [
+    "EURUSD",
+    "GBPUSD",
+    "USDJPY",
+    "AUDUSD",
+    "XAUUSD",
+    "USDCAD"
+]
 
-symbols = ["EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "XAUUSD"]
+SCAN_INTERVAL = 60
 
-def get_trade(symbol):
-    rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M1, 0, 50)
-    if rates is None or len(rates) < 25:
-        return None
-    df = pd.DataFrame(rates)
-    sma_fast = df['close'].rolling(10).mean().iloc[-1]
-    sma_slow = df['close'].rolling(20).mean().iloc[-1]
-    price = df['close'].iloc[-1]
+def analyse_market(symbol):
+    data = get_symbol_data(symbol)
+    if data is None:
+        print(f"{symbol}: Market data unavailable")
+        return
+    result = generate_signal(
+        data["M15"],
+        data["H1"],
+        data["H4"]
+    )
+    print("\n" + "=" * 40)
+    print(f"NOVATRADE AI | {symbol}")
+    print("=" * 40)
+    print("SIGNAL:", result.get("signal"))
+    print("REASON:", result.get("reason"))
+    if result.get("signal") in ["BUY", "SELL"]:
+        print("ENTRY:", result.get("entry"))
+        print("STOP LOSS:", result.get("stop_loss"))
+        print("TAKE PROFIT:", result.get("take_profit"))
+        print("RISK/REWARD:", result.get("risk_reward"))
+    print("BUY SCORE:", result.get("buy_score", 0))
+    print("SELL SCORE:", result.get("sell_score", 0))
 
-    # Volatility (ATR style) - average candle size
-    df['range'] = df['high'] - df['low']
-    atr = df['range'].rolling(14).mean().iloc[-1]
+def main():
+    if not connect_mt5():
+        return
+    try:
+        print("NOVATRADE AI V2 STARTED")
+        while True:
+            print("\nScanning markets...")
+            for symbol in SYMBOLS:
+                analyse_market(symbol)
+            print("\nNext scan in 60 seconds.")
+            time.sleep(SCAN_INTERVAL)
+    except KeyboardInterrupt:
+        print("\nNOVATRADE AI stopped.")
+    finally:
+        close_mt5()
 
-    # Strength = distance between SMAs
-    diff = abs(sma_fast - sma_slow)
-    # Confidence: bigger gap = stronger trend
-    confidence = 55 + (diff / price * 100000)
-    if confidence > 92:
-        confidence = 92
-    if confidence < 52:
-        confidence = 52
-
-    if sma_fast > sma_slow and price > sma_fast:
-        signal = "🟢 BUY"
-        tp = price + (atr * 2)
-        sl = price - atr
-    elif sma_fast < sma_slow and price < sma_fast:
-        signal = "🔴 SELL"
-        tp = price - (atr * 2)
-        sl = price + atr
-    else:
-        signal = "🟡 WAIT"
-        tp = price
-        sl = price
-        confidence = 45
-
-    return signal, price, tp, sl, confidence
-
-while True:
-    print("--- " + time.strftime("%H:%M:%S") + " ---")
-    for sym in symbols:
-        r = get_trade(sym)
-        if r is None:
-            print(f"{sym} : No data")
-        else:
-            sig, price, tp, sl, conf = r
-            if sig == "🟡 WAIT":
-                print(f"{sym} : {sig} | Price: {price:.5f} | Confidence: {conf:.0f}%")
-            else:
-                print(f"{sym} : {sig} | Price: {price:.5f} | TP: {tp:.5f} | SL: {sl:.5f} | Confidence: {conf:.0f}%")
-    print("")
-    time.sleep(5)
+if __name__ == "__main__":
+    main()
