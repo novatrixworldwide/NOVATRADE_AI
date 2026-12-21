@@ -67,3 +67,4 @@ def get_live_price(symbol="EURUSD"):
     if df is not None and not df.empty:
         return float(df.iloc[-1]["close"])
     return None
+get_candles = get_market_data
