@@ -47,7 +47,7 @@ def home():
                 <td style="color:{color};font-weight:bold">
                     {signal}
                 </td>
-                <td>{r.get('price') or '-'}</td>
+                <td>{r.get('entry') or r.get('price') or '-'}</td>
                 <td>{r.get('rsi') or '-'}</td>
                 <td>
                     {r.get('buy_score', 0)} /
