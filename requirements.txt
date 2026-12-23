@@ -4,3 +4,4 @@ yfinance
 pandas
 gunicorn
 psycopg2-binary
+Python-dotenv
